@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Trò Chơi Trắc Nghiệm Động Lực</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap');
+        
+        body {
+            font-family: 'Nunito', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+        }
+
+        /* Animation cho câu trả lời sai */
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            10%, 30%, 50%, 70%, 90% { transform: translateX(-5px); }
+            20%, 40%, 60%, 80% { transform: translateX(5px); }
+        }
+        .shake {
+            animation: shake 0.5s cubic-bezier(.36,.07,.19,.97) both;
+        }
+
+        /* Animation xuất hiện mượt mà */
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .fade-in {
+            animation: fadeIn 0.4s ease-out forwards;
+        }
+
+        .glass-card {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+        }
+
+        /* Tùy chỉnh thanh cuộn cho textarea */
+        textarea::-webkit-scrollbar {
+            width: 8px;
+        }
+        textarea::-webkit-scrollbar-track {
+            background: #f1f1f1; 
+            border-radius: 4px;
+        }
+        textarea::-webkit-scrollbar-thumb {
+            background: #cbd5e1; 
+            border-radius: 4px;
+        }
+        textarea::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8; 
+        }
+    </style>
+</head>
+<body class="flex items-center justify-center p-4 text-slate-800">
+
+    <!-- MÀN HÌNH NHẬP DỮ LIỆU -->
+    <div id="setup-screen" class="glass-card w-full max-w-3xl rounded-3xl p-8 fade-in">
+        <div class="text-center mb-6">
+            <h1 class="text-3xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-purple-600 to-blue-500 mb-2">
+                ✨ Tạo Trò Chơi Trắc Nghiệm ✨
+            </h1>
+            <p class="text-slate-500">Dán danh sách câu hỏi (định dạng JSON) vào bên dưới để bắt đầu</p>
+        </div>
+
+        <textarea id="json-input" class="w-full h-64 p-4 border-2 border-slate-200 rounded-xl focus:border-purple-500 focus:ring-4 focus:ring-purple-200 transition-all text-sm font-mono bg-slate-50 outline-none resize-none mb-4" placeholder="Nhập JSON..."></textarea>
+        
+        <div id="error-msg" class="hidden text-red-500 text-sm mb-4 font-semibold bg-red-50 p-3 rounded-lg border border-red-200">
+            Lỗi: Định dạng JSON không hợp lệ! Vui lòng kiểm tra lại.
+        </div>
+
+        <button onclick="startGame()" class="w-full bg-gradient-to-r from-purple-600 to-blue-500 hover:from-purple-700 hover:to-blue-600 text-white font-bold py-4 px-8 rounded-xl shadow-lg transform transition-all hover:-translate-y-1 hover:shadow-xl active:translate-y-0 text-lg">
+            🚀 BẮT ĐẦU CHƠI
+        </button>
+    </div>
+
+    <!-- MÀN HÌNH CHƠI GAME -->
+    <div id="game-screen" class="hidden glass-card w-full max-w-2xl rounded-3xl p-8">
+        
+        <!-- Thanh tiến trình -->
+        <div class="mb-8">
+            <div class="flex justify-between text-sm font-bold text-slate-500 mb-2">
+                <span id="question-counter">Câu hỏi: 1/10</span>
+                <span id="score-display" class="text-purple-600">Điểm: 0</span>
+            </div>
+            <div class="w-full bg-slate-200 rounded-full h-3">
+                <div id="progress-bar" class="bg-gradient-to-r from-green-400 to-blue-500 h-3 rounded-full transition-all duration-500" style="width: 10%"></div>
+            </div>
+        </div>
+
+        <!-- Câu hỏi -->
+        <h2 id="question-text" class="text-2xl font-bold mb-6 text-slate-800 leading-snug">
+            Đang tải câu hỏi...
+        </h2>
+
+        <!-- Các lựa chọn -->
+        <div id="options-container" class="space-y-3 mb-6">
+            <!-- Render bằng JS -->
+        </div>
+
+        <!-- Phản hồi & Giải thích -->
+        <div id="feedback-container" class="hidden fade-in mb-6 p-4 rounded-xl">
+            <h3 id="feedback-title" class="text-xl font-bold mb-2"></h3>
+            <p id="feedback-explanation" class="text-slate-600"></p>
+        </div>
+
+        <!-- Nút tiếp tục -->
+        <button id="next-btn" onclick="nextQuestion()" class="hidden w-full bg-slate-800 hover:bg-slate-900 text-white font-bold py-3 px-8 rounded-xl transition-all transform hover:scale-[1.02] shadow-md">
+            Câu tiếp theo ➡️
+        </button>
+    </div>
+
+    <!-- MÀN HÌNH KẾT QUẢ -->
+    <div id="result-screen" class="hidden glass-card w-full max-w-md rounded-3xl p-8 text-center">
+        <div class="text-6xl mb-4">🏆</div>
+        <h2 class="text-3xl font-extrabold text-slate-800 mb-2">Hoàn Thành!</h2>
+        <p class="text-slate-500 mb-6">Bạn đã xuất sắc vượt qua các thử thách.</p>
+        
+        <div class="bg-gradient-to-r from-purple-100 to-blue-100 rounded-2xl p-6 mb-8">
+            <p class="text-sm font-bold text-purple-600 uppercase tracking-wider mb-1">Tổng điểm</p>
+            <p id="final-score" class="text-5xl font-black text-slate-800">8/10</p>
+            <p id="final-message" class="mt-3 font-semibold text-slate-600">Quá tuyệt vời!</p>
+        </div>
+
+        <button onclick="resetGame()" class="w-full bg-gradient-to-r from-purple-600 to-blue-500 hover:from-purple-700 hover:to-blue-600 text-white font-bold py-3 px-8 rounded-xl shadow-lg transition-all transform hover:scale-[1.02]">
+            🔄 Chơi lại từ đầu
+        </button>
+        <button onclick="backToSetup()" class="w-full mt-3 bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold py-3 px-8 rounded-xl transition-all">
+            📝 Nhập bộ câu hỏi mới
+        </button>
+    </div>
+
+    <script>
+        // Biến trạng thái trò chơi
+        let questions = [];
+        let currentQuestionIndex = 0;
+        let score = 0;
+        let isAnswered = false;
+
+        // Các câu động lực
+        const motivationalQuotes = [
+            "Xuất sắc! 🔥", "Chính xác! 🌟", "Quá đỉnh! 🚀", 
+            "Tiếp tục phát huy nhé! 💪", "Bạn là thiên tài! 🧠", "Đúng rồi! Cố lên! ✨"
+        ];
+
+        // Bắt đầu game
+        function startGame() {
+            const input = document.getElementById('json-input').value;
+            const errorMsg = document.getElementById('error-msg');
+            
+            try {
+                questions = JSON.parse(input);
+                if (!Array.isArray(questions) || questions.length === 0) {
+                    throw new Error("Dữ liệu phải là một mảng (array) chứa các câu hỏi.");
+                }
+                
+                // Validate cấu trúc cơ bản
+                if(questions[0].question === undefined || questions[0].options === undefined || questions[0].correctIndex === undefined) {
+                     throw new Error("Cấu trúc JSON không đúng chuẩn.");
+                }
+
+                errorMsg.classList.add('hidden');
+                
+                // Reset state
+                currentQuestionIndex = 0;
+                score = 0;
+                
+                // Đổi màn hình
+                document.getElementById('setup-screen').classList.add('hidden');
+                document.getElementById('game-screen').classList.remove('hidden');
+                
+                loadQuestion();
+
+            } catch (e) {
+                errorMsg.textContent = "Lỗi: " + e.message;
+                errorMsg.classList.remove('hidden');
+            }
+        }
+
+        // Tải câu hỏi lên giao diện
+        function loadQuestion() {
+            isAnswered = false;
+            const q = questions[currentQuestionIndex];
+            
+            // Cập nhật Header
+            document.getElementById('question-counter').textContent = `Câu hỏi: ${currentQuestionIndex + 1}/${questions.length}`;
+            document.getElementById('score-display').textContent = `Điểm: ${score}`;
+            document.getElementById('progress-bar').style.width = `${((currentQuestionIndex) / questions.length) * 100}%`;
+            
+            // Ẩn feedback & nút next
+            document.getElementById('feedback-container').classList.add('hidden');
+            document.getElementById('next-btn').classList.add('hidden');
+
+            // Render câu hỏi
+            const questionText = document.getElementById('question-text');
+            questionText.textContent = q.question;
+            
+            // Xóa animation cũ để có thể chạy lại
+            questionText.classList.remove('fade-in');
+            void questionText.offsetWidth; // trigger reflow
+            questionText.classList.add('fade-in');
+
+            // Render Lựa chọn
+            const optionsContainer = document.getElementById('options-container');
+            optionsContainer.innerHTML = '';
+            
+            q.options.forEach((opt, index) => {
+                const btn = document.createElement('button');
+                btn.className = 'w-full text-left p-4 rounded-xl border-2 border-slate-200 hover:border-purple-400 hover:bg-purple-50 font-semibold text-slate-700 transition-all transform hover:-translate-y-1 fade-in';
+                btn.style.animationDelay = `${index * 0.1}s`;
+                
+                // Thêm icon chữ cái A, B, C, D
+                const letter = String.fromCharCode(65 + index);
+                btn.innerHTML = `<span class="inline-block w-8 h-8 bg-slate-100 text-slate-600 text-center leading-8 rounded-lg mr-3 font-bold">${letter}</span> ${opt}`;
+                
+                btn.onclick = () => checkAnswer(index, btn);
+                optionsContainer.appendChild(btn);
+            });
+        }
+
+        // Kiểm tra đáp án
+        function checkAnswer(selectedIndex, btnElement) {
+            if (isAnswered) return; // Không cho chọn lại
+            isAnswered = true;
+
+            const q = questions[currentQuestionIndex];
+            const isCorrect = selectedIndex === q.correctIndex;
+            const optionsContainer = document.getElementById('options-container');
+            const allButtons = optionsContainer.children;
+
+            // Xử lý CSS cho các nút
+            for (let i = 0; i < allButtons.length; i++) {
+                allButtons[i].classList.remove('hover:-translate-y-1', 'hover:border-purple-400', 'hover:bg-purple-50');
+                allButtons[i].classList.add('opacity-60', 'cursor-not-allowed');
+                
+                if (i === q.correctIndex) {
+                    // Highlight đáp án đúng
+                    allButtons[i].classList.remove('opacity-60', 'border-slate-200');
+                    allButtons[i].classList.add('border-green-500', 'bg-green-50', 'text-green-700');
+                    allButtons[i].innerHTML += `<span class="float-right text-xl">✅</span>`;
+                }
+            }
+
+            const feedbackContainer = document.getElementById('feedback-container');
+            const feedbackTitle = document.getElementById('feedback-title');
+            const feedbackExp = document.getElementById('feedback-explanation');
+            
+            feedbackContainer.classList.remove('hidden', 'bg-green-100', 'text-green-800', 'bg-red-100', 'text-red-800');
+
+            if (isCorrect) {
+                // TRẢ LỜI ĐÚNG
+                score++;
+                document.getElementById('score-display').textContent = `Điểm: ${score}`;
+                
+                btnElement.classList.remove('opacity-60');
+                btnElement.classList.add('transform', 'scale-105', 'shadow-lg', 'transition-all');
+
+                // Bắn pháo hoa
+                confetti({
+                    particleCount: 100,
+                    spread: 70,
+                    origin: { y: 0.6 },
+                    colors: ['#667eea', '#764ba2', '#10B981', '#F59E0B']
+                });
+
+                const randomQuote = motivationalQuotes[Math.floor(Math.random() * motivationalQuotes.length)];
+                feedbackTitle.textContent = randomQuote;
+                feedbackContainer.classList.add('bg-green-50', 'text-green-800', 'border', 'border-green-200');
+                
+            } else {
+                // TRẢ LỜI SAI
+                btnElement.classList.remove('opacity-60', 'border-slate-200');
+                btnElement.classList.add('border-red-500', 'bg-red-50', 'text-red-700', 'shake');
+                btnElement.innerHTML += `<span class="float-right text-xl">❌</span>`;
+
+                feedbackTitle.textContent = "Chưa chính xác rồi! 😢";
+                feedbackContainer.classList.add('bg-red-50', 'text-red-800', 'border', 'border-red-200');
+            }
+
+            // Hiện giải thích (nếu có)
+            if (q.explanation) {
+                feedbackExp.innerHTML = `<strong>Giải thích:</strong> ${q.explanation}`;
+            } else {
+                feedbackExp.innerHTML = "";
+            }
+
+            // Đổi text nút Next nếu là câu cuối
+            const nextBtn = document.getElementById('next-btn');
+            if (currentQuestionIndex === questions.length - 1) {
+                nextBtn.textContent = "Xem Kết Quả 🏆";
+                nextBtn.classList.remove('bg-slate-800', 'hover:bg-slate-900');
+                nextBtn.classList.add('bg-gradient-to-r', 'from-purple-600', 'to-blue-500');
+            } else {
+                nextBtn.textContent = "Câu tiếp theo ➡️";
+                nextBtn.classList.add('bg-slate-800', 'hover:bg-slate-900');
+                nextBtn.classList.remove('bg-gradient-to-r', 'from-purple-600', 'to-blue-500');
+            }
+            nextBtn.classList.remove('hidden');
+        }
+
+        // Chuyển câu hỏi hoặc kết thúc
+        function nextQuestion() {
+            currentQuestionIndex++;
+            if (currentQuestionIndex < questions.length) {
+                loadQuestion();
+            } else {
+                showResults();
+            }
+        }
+
+        // Hiển thị màn hình kết quả
+        function showResults() {
+            document.getElementById('game-screen').classList.add('hidden');
+            const resultScreen = document.getElementById('result-screen');
+            resultScreen.classList.remove('hidden');
+            resultScreen.classList.add('fade-in');
+
+            document.getElementById('final-score').textContent = `${score}/${questions.length}`;
+            
+            const ratio = score / questions.length;
+            const messageEl = document.getElementById('final-message');
+            
+            if (ratio === 1) {
+                messageEl.textContent = "Hoàn hảo! Bạn là bậc thầy! 👑";
+                fireworks(); // Bắn pháo hoa to
+            } else if (ratio >= 0.7) {
+                messageEl.textContent = "Rất tốt! Kiến thức của bạn rất vững! 🌟";
+                confetti();
+            } else if (ratio >= 0.5) {
+                messageEl.textContent = "Làm tốt lắm! Cố gắng thêm chút nữa nhé! 👍";
+            } else {
+                messageEl.textContent = "Đừng nản chí! Hãy học lại và thử lại nhé! 💪";
+            }
+        }
+
+        // Bắn pháo hoa liên tục lúc thắng 100%
+        function fireworks() {
+            var duration = 3 * 1000;
+            var animationEnd = Date.now() + duration;
+            var defaults = { startVelocity: 30, spread: 360, ticks: 60, zIndex: 0 };
+
+            var interval = setInterval(function() {
+                var timeLeft = animationEnd - Date.now();
+                if (timeLeft <= 0) { return clearInterval(interval); }
+                var particleCount = 50 * (timeLeft / duration);
+                confetti(Object.assign({}, defaults, { particleCount, origin: { x: randomInRange(0.1, 0.3), y: Math.random() - 0.2 } }));
+                confetti(Object.assign({}, defaults, { particleCount, origin: { x: randomInRange(0.7, 0.9), y: Math.random() - 0.2 } }));
+            }, 250);
+        }
+        function randomInRange(min, max) { return Math.random() * (max - min) + min; }
+
+        // Chơi lại bộ câu hỏi hiện tại
+        function resetGame() {
+            document.getElementById('result-screen').classList.add('hidden');
+            document.getElementById('game-screen').classList.remove('hidden');
+            currentQuestionIndex = 0;
+            score = 0;
+            loadQuestion();
+        }
+
+        // Quay lại màn hình dán JSON
+        function backToSetup() {
+            document.getElementById('result-screen').classList.add('hidden');
+            document.getElementById('setup-screen').classList.remove('hidden');
+        }
+    </script>
+</body>
+</html>```
+
